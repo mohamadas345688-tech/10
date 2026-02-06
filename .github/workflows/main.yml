@@ -1,0 +1,72 @@
+name: ⚡ بهره‌برداری حداکثری از CPU - حالت DEMON
+
+on:
+  workflow_dispatch:
+    inputs:
+      test_duration:
+        description: 'مدت زمان تست فشار (ثانیه)'
+        required: true
+        default: '300'
+      load_percentage:
+        description: 'درصد بارگذاری CPU (1-100)'
+        required: true
+        default: '100'
+
+jobs:
+  analyze-and-crush:
+    name: شناسایی و تحت فشار قرار دادن CPU
+    runs-on: ${{ matrix.os }}
+    
+    strategy:
+      fail-fast: false
+      matrix:
+        # تست روی تمام سیستم‌عامل‌های ممکن + سایزهای بزرگ
+        os: 
+          - windows-2022-large
+          - ubuntu-24.04-large
+          - macos-15
+        include:
+          - os: windows-2022-large
+            shell: pwsh
+            core_script: windows-cores.ps1
+          - os: ubuntu-24.04-large
+            shell: bash
+            core_script: linux-cores.sh
+          - os: macos-15
+            shell: bash
+            core_script: mac-cores.sh
+
+    timeout-minutes: 45
+
+    steps:
+      - name: چک‌اوت مخزن + اسکریپت‌های هسته
+        uses: actions/checkout@v4
+
+      - name: شناسایی دقیق سخت‌افزار
+        id: hardware_scan
+        shell: ${{ matrix.shell }}
+        run: |
+          echo "=== شناسایی عمیق سیستم ==="
+          ./scripts/${{ matrix.core_script }}
+          echo "HARDWARE_INFO<<EOF" >> $GITHUB_OUTPUT
+          ./scripts/${{ matrix.core_script }} >> $GITHUB_OUTPUT
+          echo "EOF" >> $GITHUB_OUTPUT
+
+      - name: نصب ابزارهای فشار پیشرفته
+        shell: ${{ matrix.shell }}
+        run: |
+          ./scripts/install-stressors.sh ${{ runner.os }}
+
+      - name: فشار حداکثری CPU (حالت جهنمی)
+        shell: ${{ matrix.shell }}
+        env:
+          DURATION: ${{ github.event.inputs.test_duration || 300 }}
+          LOAD_PCT: ${{ github.event.inputs.load_percentage || 100 }}
+        run: |
+          echo "🔥 شروع فشار $LOAD_PCT% روی تمام هسته‌ها به مدت $DURATION ثانیه 🔥"
+          ./scripts/cpu-inferno.sh $DURATION $LOAD_PCT
+
+      - name: مانیتور و ثبت عملکرد
+        shell: ${{ matrix.shell }}
+        run: |
+          ./scripts/monitor-and-log.sh
